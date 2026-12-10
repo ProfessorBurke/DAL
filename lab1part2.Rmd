@@ -447,7 +447,7 @@ length(below_avg)
 
 ```{r count_below_mean-check}
 grade_result(
-  pass_if(~ identical(as.integer(.result), 19L), "Correct! 19 cars fall below the dataset's average power-to-weight ratio."),
+  pass_if(~ identical(as.integer(.result), 22L), "Correct! 22 cars fall below the dataset's average power-to-weight ratio."),
   fail_if(~ TRUE, "Compare hp_per_klb < mean(hp_per_klb) and return the count of TRUE entries.")
 )
 ```
