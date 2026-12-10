@@ -146,7 +146,7 @@ head(car_ranks)
 
 ```{r rank_df-check}
 grade_result(
-  pass_if(~ is.data.frame(.result) && nrow(.result) == 6 && identical(names(.result), c("car", "rank")) && identical(.result$rank[1], 10.5), "Great job!"),
+  pass_if(~ is.data.frame(.result) && nrow(.result) == 6 && identical(names(.result), c("car", "rank")) && identical(.result$rank[1], 13), "Great job!"),
   fail_if(~ TRUE, "Check that car_ranks has columns named 'car' and 'rank' and ends with head(car_ranks).")
 )
 ```
