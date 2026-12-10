@@ -1,5 +1,5 @@
 ---
-title: "Lab 1: R Fundamentals, Data Structures, and Vectors"
+title: "Lab 1 Part 1: R Fundamentals, Data Structures, and Vectors"
 output: learnr::tutorial
 runtime: shiny_prerendered
 ---
