@@ -1,0 +1,614 @@
+---
+title: "Lab 4: Importing Data, Reshaping Tables, and Joining Data"
+output: learnr::tutorial
+runtime: shiny_prerendered
+---
+
+```{r setup, include=FALSE}
+library(learnr)
+library(gradethis)
+library(learnrhash)
+library(readr)
+library(dplyr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+knitr::opts_chunk$set(echo = FALSE)
+```
+
+## Section 1: RStudio Projects & Importing Data (`readr`)
+
+### Question 1.1: Purpose of RStudio Projects (`.Rproj`)
+
+```{r quiz_rproj}
+quiz(
+  question(
+    "When organizing a data analysis assignment as an RStudio Project (`.Rproj`), what is the primary benefit of placing your `.R` scripts and data files inside the project folder?",
+    answer("RStudio automatically converts every `.xlsx` or `.txt` file inside the project folder into a native R tibble on startup."),
+    answer("Opening the `.Rproj` file sets the working directory to the project root, allowing reliable relative file paths across machines.", correct = TRUE),
+    answer("RStudio Projects automatically install and load every `tidyverse` package without requiring `library()` calls in your scripts."),
+    answer("Creating an `.Rproj` file encrypts your data files so they cannot be modified accidentally by `write_csv()` or `saveRDS()`."),
+    allow_retry = TRUE
+  )
+)
+```
+
+---
+
+### Exercise 1.2: Listing and Filtering Files (`list.files()` & `grepl()`)
+
+The `readr` package includes several built-in sample data files in its `extdata` directory. You can inspect that directory with:
+
+```r
+path <- system.file("extdata", package = "readr")
+files <- list.files(path)
+```
+
+Use `grepl("\\.csv$", files)` inside single brackets `[` to extract only the filenames in `files` that end with `.csv` (so compressed archives like `.csv.bz2` and `.csv.zip` are excluded). Store the result in `csv_files` and display `csv_files` on the final line.
+
+```{r list_csv_files, exercise=TRUE}
+path <- system.file("extdata", package = "readr")
+files <- list.files(path)
+
+```
+
+``` {r list_csv_files-hint-1}
+Use csv_files <- files[grepl("\\.csv$", files)] and evaluate csv_files on the final line.
+```
+
+```{r list_csv_files-solution}
+path <- system.file("extdata", package = "readr")
+files <- list.files(path)
+csv_files <- files[grepl("\\.csv$", files)]
+csv_files
+```
+
+```{r list_csv_files-check}
+grade_result(
+  pass_if(~ identical(.result, c("challenge.csv", "chickens.csv", "mtcars.csv")), "Spot on! Anchoring the pattern with $ matches only uncompressed .csv files."),
+  fail_if(~ TRUE, "Use files[grepl(\"\\\\.csv$\", files)] and display csv_files on the last line.")
+)
+```
+
+---
+
+### Exercise 1.3: Skipping Header Lines with `read_csv()`
+
+Suppose a CSV file has a malformed or unwanted header row on line 1 that you want to bypass while letting `readr` assign default column names (`X1`, `X2`, ...).
+
+Using `read_csv()`, read `file.path(path, "chickens.csv")` while setting `col_names = FALSE` and `skip = 1`. Store the resulting tibble in `chickens_raw` and display `head(chickens_raw)` on the final line.
+
+```{r read_csv_skip, exercise=TRUE}
+path <- system.file("extdata", package = "readr")
+
+```
+
+``` {r read_csv_skip-hint-1}
+Call read_csv(file.path(path, "chickens.csv"), col_names = FALSE, skip = 1) and assign it to chickens_raw.
+```
+
+```{r read_csv_skip-solution}
+path <- system.file("extdata", package = "readr")
+chickens_raw <- read_csv(file.path(path, "chickens.csv"), col_names = FALSE, skip = 1)
+head(chickens_raw)
+```
+
+```{r read_csv_skip-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("X1", "X2", "X3", "X4")) && nrow(.result) == 6, "Correct! Setting col_names = FALSE and skip = 1 skips the first line and generates X1–X4."),
+  fail_if(~ TRUE, "Use read_csv(file.path(path, \"chickens.csv\"), col_names = FALSE, skip = 1) and show head(chickens_raw).")
+)
+```
+
+---
+
+### Exercise 1.4: Inspecting Raw File Lines with `readLines()`
+
+When you skip the header row on import, generic column names like `X1` and `X2` do not tell you what each column represents. Use `readLines()` with `n = 1` to inspect the very first line of `file.path(path, "chickens.csv")`.
+
+```{r read_lines_header, exercise=TRUE}
+path <- system.file("extdata", package = "readr")
+
+```
+
+```{r read_lines_header-solution}
+path <- system.file("extdata", package = "readr")
+readLines(file.path(path, "chickens.csv"), n = 1)
+```
+
+```{r read_lines_header-check}
+grade_result(
+  pass_if(~ is.character(.result) && length(.result) == 1 && grepl("chicken", .result), "Great job! readLines(..., n = 1) lets you inspect raw header text before parsing."),
+  fail_if(~ TRUE, "Use readLines(file.path(path, \"chickens.csv\"), n = 1).")
+)
+```
+
+---
+
+### Question 1.5: Reading Excel Spreadsheets (`readxl`)
+
+```{r quiz_readxl}
+quiz(
+  question(
+    "You have a multi-sheet Excel workbook named `study_log.xlsx` inside your RStudio Project folder and want to import the second worksheet into R. Which function and package should you use?",
+    answer("`readr::read_csv(\"study_log.xlsx\", skip = 2)`"),
+    answer("`readxl::read_excel(\"study_log.xlsx\", sheet = 2)`", correct = TRUE),
+    answer("`utils::read.table(\"study_log.xlsx\", header = 2)`"),
+    answer("`base::readLines(\"study_log.xlsx\", n = 2)`"),
+    allow_retry = TRUE
+  )
+)
+```
+
+---
+
+## Section 2: Reshaping Data (`pivot_longer`, `pivot_wider`, `unite`)
+
+### Exercise 2.1: Converting Wide Data to Tidy Long Format (`pivot_longer()`)
+
+Run the setup code below to construct `ap_wide`, a wide data frame of monthly international airline passengers (1949–1960) with columns `"1"` through `"12"` and `"year"`:
+
+```r
+ap_wide <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960))
+```
+
+Use `pivot_longer()` to reshape `ap_wide` into a tidy tibble named `ap_tidy` with three columns: `year`, `month` (`names_to = "month"`), and `passengers` (`values_to = "passengers"`). Display `head(ap_tidy)` on the final line.
+
+```{r pivot_longer_ap, exercise=TRUE}
+ap_wide <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960))
+
+```
+
+``` {r pivot_longer_ap-hint-1}
+Use ap_tidy <- ap_wide |> pivot_longer(-year, names_to = "month", values_to = "passengers") and show head(ap_tidy).
+```
+
+```{r pivot_longer_ap-solution}
+ap_wide <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960))
+
+ap_tidy <- ap_wide |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers")
+
+head(ap_tidy)
+```
+
+```{r pivot_longer_ap-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("year", "month", "passengers")) && nrow(.result) == 6, "Spot on! pivot_longer() gathers the 12 month columns into key-value pairs."),
+  fail_if(~ TRUE, "Use pivot_longer(-year, names_to = \"month\", values_to = \"passengers\") and evaluate head(ap_tidy).")
+)
+```
+
+---
+
+### Exercise 2.2: Fixing Column Types Before Plotting
+
+Because the column names `"1"` through `"12"` were character strings in `ap_wide`, `ap_tidy$month` is initially stored as `character` rather than `numeric`.
+
+Rewrite the `pivot_longer()` pipeline so that `month` is converted to numeric using `mutate(month = as.numeric(month))`, storing the result in `ap_tidy`. Then plot monthly passenger curves colored by `year` using `ggplot(ap_tidy, aes(month, passengers, color = year)) + geom_line()`.
+
+```{r pivot_longer_plot, exercise=TRUE}
+ap_wide <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960))
+
+```
+
+``` {r pivot_longer_plot-hint-1}
+Chain |> mutate(month = as.numeric(month)) after pivot_longer(...), then pass ap_tidy into ggplot(aes(month, passengers, color = year)) + geom_line().
+```
+
+```{r pivot_longer_plot-solution}
+ap_wide <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960))
+
+ap_tidy <- ap_wide |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+ap_tidy |> ggplot(aes(month, passengers, color = year)) + geom_line()
+```
+
+```{r pivot_longer_plot-check}
+grade_this_code()
+```
+
+---
+
+### Exercise 2.3: Widening Long Tables (`pivot_wider()`)
+
+Consider the `summary_long` table below, which stores the mean `mpg` for automatic (`"auto"`) and manual (`"manual"`) transmissions across each cylinder count (`4`, `6`, `8`):
+
+```r
+summary_long <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(mean_mpg = round(mean(mpg), 1), .groups = "drop")
+```
+
+Use `pivot_wider()` with `names_from = trans` and `values_from = mean_mpg` so each `cyl` group occupies a single row with separate columns for `auto` and `manual`. Store the result in `summary_wide` and display `summary_wide` on the final line.
+
+```{r pivot_wider_mpg, exercise=TRUE}
+summary_long <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(mean_mpg = round(mean(mpg), 1), .groups = "drop")
+
+```
+
+``` {r pivot_wider_mpg-hint-1}
+Use summary_wide <- summary_long |> pivot_wider(names_from = trans, values_from = mean_mpg) and display summary_wide.
+```
+
+```{r pivot_wider_mpg-solution}
+summary_long <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(mean_mpg = round(mean(mpg), 1), .groups = "drop")
+
+summary_wide <- summary_long |>
+  pivot_wider(names_from = trans, values_from = mean_mpg)
+
+summary_wide
+```
+
+```{r pivot_wider_mpg-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("cyl", "auto", "manual")) && nrow(.result) == 3, "Correct! pivot_wider() spreads the transmission categories into separate columns."),
+  fail_if(~ TRUE, "Use pivot_wider(names_from = trans, values_from = mean_mpg) and output summary_wide.")
+)
+```
+
+---
+
+### Exercise 2.4: Multi-Variable Reshaping — Step 1 (`pivot_longer()`)
+
+Now consider `mtcars_stats`, which contains both `mean_mpg` and `mean_hp` for every `(cyl, trans)` combination:
+
+```r
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+```
+
+We want one row per `cyl` with four summary columns (`auto_mean_mpg`, `manual_mean_mpg`, `auto_mean_hp`, `manual_mean_hp`). First, use `pivot_longer(cols = c(mean_mpg, mean_hp))` on `mtcars_stats` to gather both metrics into `name` and `value` columns. Store the intermediate table in `tmp` and display `head(tmp)` on the final line.
+
+```{r reshape_step1, exercise=TRUE}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+
+```
+
+```{r reshape_step1-solution}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+
+tmp <- mtcars_stats |> pivot_longer(cols = c(mean_mpg, mean_hp))
+head(tmp)
+```
+
+```{r reshape_step1-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("cyl", "trans", "name", "value")) && nrow(.result) == 6, "Spot on! Gathering both numeric columns into name and value prepares them for unite()."),
+  fail_if(~ TRUE, "Use tmp <- mtcars_stats |> pivot_longer(cols = c(mean_mpg, mean_hp)) and display head(tmp).")
+)
+```
+
+---
+
+### Exercise 2.5: Multi-Variable Reshaping — Step 2 (`unite()`)
+
+Now `tmp` has columns `cyl`, `trans`, `name`, and `value`. Use `unite(column_name, c(trans, name))` to combine `trans` and `name` into a single column named `column_name` (separated by `_` by default). Overwrite `tmp` and display `head(tmp)` on the final line.
+
+```{r reshape_step2, exercise=TRUE}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+tmp <- mtcars_stats |> pivot_longer(cols = c(mean_mpg, mean_hp))
+
+```
+
+```{r reshape_step2-solution}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+tmp <- mtcars_stats |> pivot_longer(cols = c(mean_mpg, mean_hp))
+
+tmp <- tmp |> unite(column_name, c(trans, name))
+head(tmp)
+```
+
+```{r reshape_step2-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("cyl", "column_name", "value")) && .result$column_name[1] == "auto_mean_mpg", "Great job! unite() created labels like auto_mean_mpg and manual_mean_hp."),
+  fail_if(~ TRUE, "Use tmp <- tmp |> unite(column_name, c(trans, name)) and display head(tmp).")
+)
+```
+
+---
+
+### Exercise 2.6: Multi-Variable Reshaping — Step 3 (`pivot_wider()` & Full Pipeline)
+
+Combine all three reshaping steps (`pivot_longer()`, `unite()`, and `pivot_wider()`) in a single pipeline starting from `mtcars_stats` to produce the final 3-row table with columns `cyl`, `auto_mean_mpg`, `auto_mean_hp`, `manual_mean_mpg`, and `manual_mean_hp`. Display the resulting table on the final line.
+
+```{r reshape_step3, exercise=TRUE}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+
+```
+
+``` {r reshape_step3-hint-1}
+Chain pivot_longer(cols = c(mean_mpg, mean_hp)) |> unite(column_name, c(trans, name)) |> pivot_wider(names_from = column_name, values_from = value).
+```
+
+```{r reshape_step3-solution}
+mtcars_stats <- mtcars |>
+  mutate(trans = ifelse(am == 0, "auto", "manual")) |>
+  group_by(cyl, trans) |>
+  summarize(
+    mean_mpg = round(mean(mpg), 1),
+    mean_hp = round(mean(hp), 1),
+    .groups = "drop"
+  )
+
+mtcars_stats |>
+  pivot_longer(cols = c(mean_mpg, mean_hp)) |>
+  unite(column_name, c(trans, name)) |>
+  pivot_wider(names_from = column_name, values_from = value)
+```
+
+```{r reshape_step3-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && nrow(.result) == 3 && ncol(.result) == 5 && "manual_mean_hp" %in% names(.result), "Excellent! That three-verb idiom (pivot_longer -> unite -> pivot_wider) handles any multi-metric reshaping task."),
+  fail_if(~ TRUE, "Chain pivot_longer(), unite(), and pivot_wider(names_from = column_name, values_from = value) from mtcars_stats.")
+)
+```
+
+---
+
+## Section 3: Joining Tables (`left_join`, `right_join`, Residuals)
+
+### Exercise 3.1: Adding Lookup Attributes with `left_join()`
+
+`dplyr` provides two small relational tables: `band_members` (columns `name`, `band`) and `band_instruments` (columns `name`, `plays`).
+
+Use `left_join()` to join `band_members` with `band_instruments` by `"name"`, keeping all rows from `band_members`. Store the result in `band_info` and display `band_info` on the final line.
+
+```{r left_join_bands, exercise=TRUE}
+
+```
+
+``` {r left_join_bands-hint-1}
+Use band_info <- left_join(band_members, band_instruments, by = "name") and output band_info.
+```
+
+```{r left_join_bands-solution}
+band_info <- left_join(band_members, band_instruments, by = "name")
+band_info
+```
+
+```{r left_join_bands-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("name", "band", "plays")) && nrow(.result) == 3 && is.na(.result$plays[1]), "Correct! left_join() keeps all rows in band_members (Mick, John, Paul) and fills NA where no instrument match exists."),
+  fail_if(~ TRUE, "Use left_join(band_members, band_instruments, by = \"name\") and display band_info.")
+)
+```
+
+---
+
+### Exercise 3.2: Preserving Right-Hand Rows with `right_join()`
+
+Now use `right_join(band_members, band_instruments, by = "name")` so that all rows from `band_instruments` (John, Paul, Keith) are preserved, even when a musician does not appear in `band_members`. Store the result in `instrument_info` and display `instrument_info` on the final line.
+
+```{r right_join_bands, exercise=TRUE}
+
+```
+
+```{r right_join_bands-solution}
+instrument_info <- right_join(band_members, band_instruments, by = "name")
+instrument_info
+```
+
+```{r right_join_bands-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(.result$name, c("John", "Paul", "Keith")) && is.na(.result$band[3]), "Spot on! Keith is retained from the right table with NA for band."),
+  fail_if(~ TRUE, "Use right_join(band_members, band_instruments, by = \"name\") and display instrument_info.")
+)
+```
+
+---
+
+### Exercise 3.3: Computing Group Averages Before Joining
+
+Let's return to our tidy `ap_tidy` dataset from Section 2 (`year`, `month`, `passengers`). To examine seasonal passenger patterns after removing long-term multi-year growth, first compute the average monthly passenger count for each `year` using `group_by(year)` and `summarize(year_avg_pass = mean(passengers))`. Store the result in `yearly_avg` and display `head(yearly_avg)` on the final line.
+
+```{r ap_yearly_avg, exercise=TRUE}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+```
+
+```{r ap_yearly_avg-solution}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+yearly_avg <- ap_tidy |>
+  group_by(year) |>
+  summarize(year_avg_pass = mean(passengers))
+
+head(yearly_avg)
+```
+
+```{r ap_yearly_avg-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("year", "year_avg_pass")) && isTRUE(all.equal(.result$year_avg_pass[1], 126.66667, tolerance = 1e-4)), "Correct! 1949 averaged 126.67 thousand passengers per month."),
+  fail_if(~ TRUE, "Group ap_tidy by year, summarize year_avg_pass = mean(passengers), and display head(yearly_avg).")
+)
+```
+
+---
+
+### Exercise 3.4: Joining Group Averages to Compute Residuals (`left_join()`)
+
+Use `left_join(yearly_avg, by = "year")` on `ap_tidy` to attach each year's average, then use `mutate()` to compute `residuals = passengers - year_avg_pass`. Store the resulting table in `ap_residuals` and display `head(ap_residuals)` on the final line.
+
+```{r ap_residuals_join, exercise=TRUE}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+yearly_avg <- ap_tidy |>
+  group_by(year) |>
+  summarize(year_avg_pass = mean(passengers))
+
+```
+
+``` {r ap_residuals_join-hint-1}
+Pipe ap_tidy into left_join(yearly_avg, by = "year") |> mutate(residuals = passengers - year_avg_pass).
+```
+
+```{r ap_residuals_join-solution}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+yearly_avg <- ap_tidy |>
+  group_by(year) |>
+  summarize(year_avg_pass = mean(passengers))
+
+ap_residuals <- ap_tidy |>
+  left_join(yearly_avg, by = "year") |>
+  mutate(residuals = passengers - year_avg_pass)
+
+head(ap_residuals)
+```
+
+```{r ap_residuals_join-check}
+grade_result(
+  pass_if(~ is.data.frame(.result) && "residuals" %in% names(.result) && isTRUE(all.equal(.result$residuals[1], -14.66667, tolerance = 1e-4)), "Spot on! Joining yearly averages onto the monthly rows makes computing de-trended residuals effortless."),
+  fail_if(~ TRUE, "Join ap_tidy with yearly_avg on \"year\", add residuals = passengers - year_avg_pass, and show head(ap_residuals).")
+)
+```
+
+---
+
+### Exercise 3.5: Plotting Seasonal Residuals
+
+Plot the seasonal passenger residuals (`residuals` on the y-axis vs. `month` on the x-axis) with one line per `year` (`group = year, color = factor(year)`) using `ggplot()` and `geom_line()`.
+
+```{r plot_ap_residuals, exercise=TRUE}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+yearly_avg <- ap_tidy |>
+  group_by(year) |>
+  summarize(year_avg_pass = mean(passengers))
+
+ap_residuals <- ap_tidy |>
+  left_join(yearly_avg, by = "year") |>
+  mutate(residuals = passengers - year_avg_pass)
+
+```
+
+```{r plot_ap_residuals-solution}
+ap_tidy <- data.frame(matrix(AirPassengers, ncol = 12, byrow = TRUE)) |>
+  setNames(1:12) |>
+  mutate(year = as.character(1949:1960)) |>
+  pivot_longer(-year, names_to = "month", values_to = "passengers") |>
+  mutate(month = as.numeric(month))
+
+yearly_avg <- ap_tidy |>
+  group_by(year) |>
+  summarize(year_avg_pass = mean(passengers))
+
+ap_residuals <- ap_tidy |>
+  left_join(yearly_avg, by = "year") |>
+  mutate(residuals = passengers - year_avg_pass)
+
+ggplot(ap_residuals, aes(x = month, y = residuals, group = year, color = factor(year))) +
+  geom_line() +
+  labs(
+    title = "Seasonal Airline Passenger Trends (Year Effect Removed)",
+    x = "Month",
+    y = "Residual Passengers (Thousands)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+```{r plot_ap_residuals-check}
+grade_this_code()
+```
+
+---
+
+## Submit Your Work
+
+```{r context="server"}
+learnrhash::encoder_logic()
+```
+
+<style>
+#learnrhash-url, a[href="http://google.com"] {
+  display: none !important;
+}
+</style>
+
+```{r encode, echo=FALSE}
+learnrhash::encoder_ui(
+  ui_before = shiny::p("When you have completed all exercises, click the button below to generate your submission key. Copy the key and paste it into your LMS assignment submission page.")
+)
+```
