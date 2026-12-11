@@ -148,7 +148,7 @@ head(cars_df)
 
 ```{r dplyr_mutate_rank-check}
 grade_result(
-  pass_if(~ is.data.frame(.result) && "rank" %in% names(.result) && identical(.result$rank[1], 11), "Spot on! Using -hp_per_wt assigns rank 1 to the highest power-to-weight car."),
+  pass_if(~ is.data.frame(.result) && "rank" %in% names(.result) && identical(.result$rank[1], 16), "Spot on! Using -hp_per_wt assigns rank 1 to the highest power-to-weight car."),
   fail_if(~ TRUE, "Make sure you added rank = rank(-hp_per_wt) to cars_df and displayed head(cars_df).")
 )
 ```
@@ -362,7 +362,7 @@ july_ref
 
 ```{r dplyr_summarize_ref-check}
 grade_result(
-  pass_if(~ is.data.frame(.result) && identical(names(.result), c("Average", "Standard_Deviation")) && isTRUE(all.equal(.result$Average, 67.33333, tolerance = 1e-4)), "Spot on!"),
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("Average", "Standard_Deviation")) && isTRUE(all.equal(.result$Average, 68.57895, tolerance = 1e-4)), "Spot on!"),
   fail_if(~ TRUE, "Check that july_ref filters Month == 7 & Wind < 10 and summarizes Average and Standard_Deviation with na.rm = TRUE.")
 )
 ```
@@ -397,7 +397,7 @@ july_avg
 
 ```{r dplyr_pull_avg-check}
 grade_result(
-  pass_if(~ is.numeric(.result) && !is.data.frame(.result) && isTRUE(all.equal(.result, 67.33333, tolerance = 1e-4)), "Correct! pull() extracts a column from a data frame as an atomic vector."),
+  pass_if(~ is.numeric(.result) && !is.data.frame(.result) && isTRUE(all.equal(.result, 68.57895, tolerance = 1e-4)), "Correct! pull() extracts a column from a data frame as an atomic vector."),
   fail_if(~ TRUE, "Use july_avg <- july_ref |> pull(Average) and output july_avg on the last line.")
 )
 ```
@@ -514,7 +514,7 @@ warm_ozone_by_month
 
 ```{r dplyr_arrange-check}
 grade_result(
-  pass_if(~ is.data.frame(.result) && identical(names(.result), c("Month", "Average_Ozone")) && identical(.result$Month, c(5L, 6L, 7L, 8L, 9L)), "Excellent! arrange() orders rows in ascending order by default."),
+  pass_if(~ is.data.frame(.result) && identical(names(.result), c("Month", "Average_Ozone")) && identical(.result$Month, c(6L, 5L, 9L, 7L, 8L)), "Excellent! arrange() orders rows in ascending order by default."),
   fail_if(~ TRUE, "Check that you filtered Temp >= 80, grouped by Month, summarized Average_Ozone, and arranged by Average_Ozone.")
 )
 ```
